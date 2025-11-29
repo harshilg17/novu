@@ -1,0 +1,38 @@
+{
+  "totals": {
+    "all": 285,
+    "firstParty": 285,
+    "vendor": 0
+  },
+  "byClassification": [
+    {
+      "type": "track",
+      "firstParty": 127,
+      "vendor": 0
+    },
+    {
+      "type": "transfer",
+      "firstParty": 120,
+      "vendor": 0
+    },
+    {
+      "type": "collect",
+      "firstParty": 38,
+      "vendor": 0
+    }
+  ],
+  "topPaths": [
+    {
+      "path": "apps",
+      "count": 235
+    },
+    {
+      "path": "packages",
+      "count": 46
+    },
+    {
+      "path": "libs",
+      "count": 4
+    }
+  ]
+}

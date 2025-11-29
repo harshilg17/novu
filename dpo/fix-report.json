@@ -1,0 +1,19 @@
+{
+  "generatedAt": "2025-11-29T16:35:19.269Z",
+  "filesUpdated": 2,
+  "noticesAdded": 1,
+  "consentGatesInserted": 0,
+  "entries": [
+    {
+      "file": "apps/dashboard/src/components/regenerate-api-keys-dialog.tsx",
+      "consentGatesInserted": 0,
+      "privacyNoticesAdded": 1
+    }
+  ],
+  "helperFiles": [],
+  "dryRun": false,
+  "changedFiles": [
+    "apps/dashboard/src/components/regenerate-api-keys-dialog.tsx",
+    "dpo/"
+  ]
+}
