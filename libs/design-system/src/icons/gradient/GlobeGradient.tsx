@@ -1,5 +1,4 @@
 import React from 'react';
-/* eslint-disable */
 export function GlobeGradient(props: React.ComponentPropsWithoutRef<'svg'>) {
   return (
     <svg width="31" height="31" viewBox="0 0 31 31" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
@@ -35,7 +34,8 @@ export function GlobeGradient(props: React.ComponentPropsWithoutRef<'svg'>) {
           y1="16.5"
           x2="15.75"
           y2="15.5"
-          gradientUnits="userSpaceOnUse">
+          gradientUnits="userSpaceOnUse"
+        >
           <stop stopColor="#FF512F" />
           <stop offset="1" stopColor="#DD2476" />
         </linearGradient>

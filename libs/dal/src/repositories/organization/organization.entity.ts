@@ -7,32 +7,43 @@ export class OrganizationEntity implements IOrganizationEntity {
 
   logo?: string;
 
-  // TODO: NV-3067 - Remove optional once all organizations have a service level
-  apiServiceLevel?: ApiServiceLevelEnum;
+  apiServiceLevel: ApiServiceLevelEnum;
 
-  branding?: {
-    fontFamily?: string;
-    fontColor?: string;
-    contentBackground?: string;
-    logo: string;
-    color: string;
-    direction?: 'ltr' | 'rtl';
-  };
+  branding?: Branding;
 
   partnerConfigurations?: IPartnerConfiguration[];
 
   defaultLocale?: string;
 
+  targetLocales?: string[];
+
   domain?: string;
 
   productUseCases?: ProductUseCases;
+
+  language?: string[];
+
+  removeNovuBranding?: boolean;
 
   createdAt: string;
 
   updatedAt: string;
 
   externalId?: string;
+
+  stripeCustomerId?: string;
+
+  createdBy?: string;
 }
+
+export type Branding = {
+  fontFamily?: string;
+  fontColor?: string;
+  contentBackground?: string;
+  logo: string;
+  color: string;
+  direction?: 'ltr' | 'rtl';
+};
 
 export type OrganizationDBModel = OrganizationEntity;
 
@@ -40,7 +51,7 @@ export interface IPartnerConfiguration {
   accessToken: string;
   configurationId: string;
   projectIds?: string[];
-  teamId?: string;
+  teamId: string;
   partnerType: PartnerTypeEnum;
 }
 

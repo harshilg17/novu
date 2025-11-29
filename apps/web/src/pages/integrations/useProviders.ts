@@ -1,17 +1,16 @@
-import { useMemo } from 'react';
-import * as cloneDeep from 'lodash.clonedeep';
 import {
   ChannelTypeEnum,
-  IConfigCredentials,
+  IConfigCredential,
   IProviderConfig,
   NOVU_SMS_EMAIL_PROVIDERS,
-  providers,
   PushProviderIdEnum,
+  providers,
 } from '@novu/shared';
-
+import cloneDeep from 'lodash.clonedeep';
+import { useMemo } from 'react';
+import { IS_SELF_HOSTED } from '../../config';
 import { useIntegrations } from '../../hooks';
 import type { IIntegratedProvider, IntegrationEntity } from './types';
-import { IS_DOCKER_HOSTED } from '../../config';
 
 /*
  * temporary patch before migration script
@@ -33,7 +32,7 @@ function fcmFallback(integration: IntegrationEntity | undefined, clonedCredentia
 function initializeProvidersByIntegration(integrations: IntegrationEntity[]): IIntegratedProvider[] {
   return integrations
     .filter((integrationItem) => {
-      if (!IS_DOCKER_HOSTED) {
+      if (!IS_SELF_HOSTED) {
         return true;
       }
 
@@ -42,7 +41,7 @@ function initializeProvidersByIntegration(integrations: IntegrationEntity[]): II
     .map((integrationItem) => {
       const providerItem = providers.find((provItem) => integrationItem.providerId === provItem.id) as IProviderConfig;
 
-      const clonedCredentials: IConfigCredentials[] = cloneDeep(providerItem?.credentials);
+      const clonedCredentials: IConfigCredential[] = cloneDeep(providerItem?.credentials);
 
       if (
         typeof clonedCredentials === 'object' &&
@@ -56,7 +55,6 @@ function initializeProvidersByIntegration(integrations: IntegrationEntity[]): II
             return;
           }
 
-          // eslint-disable-next-line
           credential.value = integrationItem.credentials[credential.key]?.toString();
         });
       }

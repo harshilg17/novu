@@ -1,12 +1,11 @@
-import { IConfigCredentials } from '@novu/shared';
 import styled from '@emotion/styled';
 import { Group, useMantineColorScheme } from '@mantine/core';
-
-import { Button, colors, shadows, Settings, getGradient } from '@novu/design-system';
-import { CardStatusBar } from '../CardStatusBar';
-import type { IIntegratedProvider } from '../../types';
+import { Button, colors, getGradient, Settings, shadows } from '@novu/design-system';
+import { IConfigCredential } from '@novu/shared';
 import { When } from '../../../../components/utils/When';
 import { CONTEXT_PATH } from '../../../../config';
+import type { IIntegratedProvider } from '../../types';
+import { CardStatusBar } from '../CardStatusBar';
 
 export function ProviderCard({
   provider,
@@ -21,7 +20,7 @@ export function ProviderCard({
   const logoSrc = `${CONTEXT_PATH}/static/images/providers/${colorScheme}/${provider.logoFileName[`${colorScheme}`]}`;
   const brightCard =
     provider.active ||
-    provider.credentials.some((cred: IConfigCredentials) => {
+    provider.credentials.some((cred: IConfigCredential) => {
       return !cred.value;
     });
 
@@ -151,8 +150,8 @@ const StyledCard = styled.div<{ dark: boolean; active: boolean; selected: boolea
     return selected
       ? `
            background: ${dark ? getGradient(colors.B20) : getGradient(colors.BGLight)} padding-box, ${
-          colors.vertical
-        } border-box;
+             colors.vertical
+           } border-box;
       `
       : undefined;
   }};

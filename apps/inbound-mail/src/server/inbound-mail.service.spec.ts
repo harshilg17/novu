@@ -1,6 +1,5 @@
-import { expect } from 'chai';
-
 import { IInboundParseDataDto } from '@novu/application-generic';
+import { expect } from 'chai';
 
 import { InboundMailService } from './inbound-mail.service';
 
@@ -60,8 +59,8 @@ describe('Inbound Mail Service', () => {
       const text = 'text';
       const _organizationId = 'inbound-mail-parse-organization-id';
       const jobData = {
-        html: html,
-        text: text,
+        html,
+        text,
       };
 
       await inboundMailService.inboundParseQueueService.add({

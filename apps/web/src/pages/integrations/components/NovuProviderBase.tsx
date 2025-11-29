@@ -24,7 +24,7 @@ export function NovuProviderBase({ onClose, senderInformation, channel }: NovuPr
   const { colorScheme } = useMantineColorScheme();
   const isDark = colorScheme === 'dark';
 
-  const logoSrc = isDark ? CONTEXT_PATH + '/static/images/logo-light.png' : CONTEXT_PATH + '/static/images/logo.png';
+  const logoSrc = isDark ? `${CONTEXT_PATH}/static/images/logo-light.webp` : `${CONTEXT_PATH}/static/images/logo.webp`;
 
   const unit = channel === ChannelTypeEnum.EMAIL ? 'emails' : 'messages';
 
@@ -54,7 +54,7 @@ export function NovuProviderBase({ onClose, senderInformation, channel }: NovuPr
           <InlineDiv>
             <span>Read more about Integrations in</span>
             <a
-              href={`https://docs.novu.co/channels-and-providers/integration-store${UTM_CAMPAIGN_QUERY_PARAM}`}
+              href={`https://docs.novu.co/platform/integrations/overview${UTM_CAMPAIGN_QUERY_PARAM}`}
               target="_blank"
               rel="noreferrer"
               style={{ color: '#DD2476 ', textDecoration: 'underline' }}

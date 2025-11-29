@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { StoryFn, Meta } from '@storybook/react';
+import { Grid, Group, ActionIcon, Code, Text } from '@mantine/core';
 import { DEFAULT_ICON_SIZE } from './Icon.const';
 import { IIconProps, IconSize } from './Icon.types';
-import { Grid, Group, ActionIcon, Code, Text } from '@mantine/core';
 import { Input } from '../input/Input';
 import * as allIcons from './icon-registry';
 

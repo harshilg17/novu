@@ -1,11 +1,10 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IPaginationParams } from '@novu/shared';
 import { Type } from 'class-transformer';
 import { IsInt, Max, Min } from 'class-validator';
-import { IPaginationParams } from '@novu/shared';
 
 import { Constructor } from '../types';
 
-// eslint-disable-next-line @typescript-eslint/naming-convention
 export function PaginationRequestDto(defaultLimit = 10, maxLimit = 100): Constructor<IPaginationParams> {
   class PaginationRequest {
     @ApiPropertyOptional({

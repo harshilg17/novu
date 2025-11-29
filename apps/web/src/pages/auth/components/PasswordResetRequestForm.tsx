@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import * as Sentry from '@sentry/react';
+import { captureException } from '@sentry/react';
 import { Link } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { Center } from '@mantine/core';
@@ -7,8 +7,7 @@ import { Button, colors, Input, Text } from '@novu/design-system';
 import type { IResponseError } from '@novu/shared';
 
 import { api } from '../../../api/api.client';
-import { useVercelParams } from '../../../hooks';
-import { ROUTES } from '../../../constants/routes.enum';
+import { ROUTES } from '../../../constants/routes';
 
 type Props = {
   onSent: () => void;
@@ -23,23 +22,17 @@ export function PasswordResetRequestForm({ onSent }: Props) {
     }
   >((data) => api.post(`/v1/auth/reset/request`, data));
 
-  const { isFromVercel, code, next, configurationId } = useVercelParams();
-
-  const vercelQueryParams = `code=${code}&next=${next}&configurationId=${configurationId}`;
-  const loginLink = isFromVercel ? `/auth/login?${vercelQueryParams}` : ROUTES.AUTH_LOGIN;
-
   const onForgotPassword = async (data) => {
     const itemData = {
       email: data.email,
     };
 
     try {
-      const response = await mutateAsync(itemData);
-
+      await mutateAsync(itemData);
       onSent();
     } catch (e: any) {
       if (e.statusCode !== 400) {
-        Sentry.captureException(e);
+        captureException(e);
       }
     }
   };
@@ -54,7 +47,7 @@ export function PasswordResetRequestForm({ onSent }: Props) {
     <>
       <form noValidate name="reset-form" onSubmit={handleSubmit(onForgotPassword)}>
         <Input
-          error={errors.email?.message}
+          error={errors.email?.message as string}
           {...register('email', {
             required: 'Please provide an email',
             pattern: { value: /^\S+@\S+\.\S+$/, message: 'Please provide a valid email' },
@@ -72,7 +65,7 @@ export function PasswordResetRequestForm({ onSent }: Props) {
           <Text mr={10} size="md" color={colors.B60}>
             Know your password?
           </Text>
-          <Link to={loginLink}>
+          <Link to={ROUTES.AUTH_LOGIN}>
             <Text gradient>Sign In</Text>
           </Link>
         </Center>

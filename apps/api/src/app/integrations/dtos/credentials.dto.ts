@@ -211,4 +211,29 @@ export class CredentialsDto implements ICredentials {
   @IsString()
   @IsOptional()
   phoneNumberIdentification?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  accessKey?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  appSid?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  senderId?: string;
+
+  @ApiPropertyOptional()
+  @IsString()
+  @IsOptional()
+  tenantId?: string;
+  
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  AppIOBaseUrl?: string;
 }

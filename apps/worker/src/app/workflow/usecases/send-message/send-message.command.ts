@@ -1,6 +1,7 @@
+import { EnvironmentWithUserCommand } from '@novu/application-generic';
+import type { JobEntity, NotificationStepEntity } from '@novu/dal';
+import type { SeverityLevelEnum, TriggerOverrides, WorkflowPreferences } from '@novu/shared';
 import { IsDefined, IsOptional, IsString } from 'class-validator';
-import { NotificationStepEntity, JobEntity } from '@novu/dal';
-import { EnvironmentWithUserCommand, ExecuteOutput, IChimeraChannelResponse } from '@novu/application-generic';
 
 export class SendMessageCommand extends EnvironmentWithUserCommand {
   @IsDefined()
@@ -8,13 +9,10 @@ export class SendMessageCommand extends EnvironmentWithUserCommand {
   identifier: string;
 
   @IsDefined()
-  payload: any; // eslint-disable-line @typescript-eslint/no-explicit-any
-
-  @IsOptional()
-  compileContext?: any; // eslint-disable-line @typescript-eslint/no-explicit-any
+  payload: any;
 
   @IsDefined()
-  overrides: Record<string, Record<string, unknown>>;
+  overrides: TriggerOverrides;
 
   @IsDefined()
   step: NotificationStepEntity;
@@ -26,8 +24,8 @@ export class SendMessageCommand extends EnvironmentWithUserCommand {
   @IsDefined()
   notificationId: string;
 
-  @IsDefined()
-  _templateId: string;
+  @IsOptional()
+  _templateId?: string;
 
   @IsDefined()
   subscriberId: string;
@@ -44,6 +42,15 @@ export class SendMessageCommand extends EnvironmentWithUserCommand {
   @IsDefined()
   job: JobEntity;
 
+  @IsDefined()
+  tags: string[];
+
   @IsOptional()
-  chimeraData?: ExecuteOutput<IChimeraChannelResponse> | null;
+  severity?: SeverityLevelEnum;
+
+  @IsOptional()
+  statelessPreferences?: WorkflowPreferences;
+
+  @IsOptional()
+  contextKeys?: string[];
 }

@@ -1,33 +1,56 @@
-import { DynamicModule, Logger, Module, Provider, OnApplicationShutdown } from '@nestjs/common';
+import { DynamicModule, Logger, Module, OnApplicationShutdown, Provider, Type } from '@nestjs/common';
+import { ForwardReference } from '@nestjs/common/interfaces/modules/forward-reference.interface';
 import {
   BulkCreateExecutionDetails,
   CalculateLimitNovuIntegration,
   CompileEmailTemplate,
+  CompileInAppTemplate,
   CompileTemplate,
+  ConditionsFilter,
   CreateExecutionDetails,
   GetDecryptedIntegrations,
   GetLayoutUseCase,
   GetNovuLayout,
   GetNovuProviderCredentials,
-  GetSubscriberPreference,
-  GetSubscriberGlobalPreference,
+  GetPreferences,
+  GetSubscriberSchedule,
   GetSubscriberTemplatePreference,
-  ProcessTenant,
-  SelectIntegration,
-  ConditionsFilter,
-  TriggerEvent,
-  SelectVariant,
   GetTopicSubscribersUseCase,
-  getFeatureFlag,
+  InMemoryProviderService,
+  NormalizeVariables,
+  ProcessTenant,
+  RedisThrottleService,
+  SelectIntegration,
+  SelectVariant,
+  SendWebhookMessage,
+  TierRestrictionsValidateUsecase,
   TriggerBroadcast,
+  TriggerEvent,
   TriggerMulticast,
-  CompileInAppTemplate,
   WorkflowInMemoryProviderService,
-  ExecutionLogRoute,
+  WorkflowRunService,
 } from '@novu/application-generic';
-import { JobRepository } from '@novu/dal';
-
 import {
+  ChannelConnectionRepository,
+  ChannelEndpointRepository,
+  CommunityOrganizationRepository,
+  CommunityUserRepository,
+  ContextRepository,
+  JobRepository,
+  PreferencesRepository,
+} from '@novu/dal';
+import { JobTopicNameEnum } from '@novu/shared';
+import { ACTIVE_WORKERS, workersToProcess } from '../../config/worker-init.config';
+import { SharedModule } from '../shared/shared.module';
+import {
+  Digest,
+  ExecuteBridgeJob,
+  GetDigestEventsBackoff,
+  GetDigestEventsRegular,
+  HandleLastFailedJob,
+  ProcessUnsnoozeJob,
+  QueueNextJob,
+  RunJob,
   SendMessage,
   SendMessageChat,
   SendMessageDelay,
@@ -35,26 +58,17 @@ import {
   SendMessageInApp,
   SendMessagePush,
   SendMessageSms,
-  Digest,
-  GetDigestEventsBackoff,
-  GetDigestEventsRegular,
-  HandleLastFailedJob,
-  QueueNextJob,
-  RunJob,
   SetJobAsCompleted,
   SetJobAsFailed,
+  Throttle,
   UpdateJobStatus,
   WebhookFilterBackoffStrategy,
 } from './usecases';
-
-import { SharedModule } from '../shared/shared.module';
-import { ACTIVE_WORKERS, workersToProcess } from '../../config/worker-init.config';
-import { Type } from '@nestjs/common/interfaces/type.interface';
-import { ForwardReference } from '@nestjs/common/interfaces/modules/forward-reference.interface';
+import { AddJob, MergeOrCreateDigest } from './usecases/add-job';
 import { InboundEmailParse } from './usecases/inbound-email-parse/inbound-email-parse.usecase';
-import { JobTopicNameEnum } from '@novu/shared';
+import { NoopSendWebhookMessage } from './usecases/noop-send-webhook-message.usecase';
+import { ResolveChannelEndpoints } from './usecases/send-message/channel-endpoint-resolution/resolve-channel-endpoints.usecase';
 import { ExecuteStepCustom } from './usecases/send-message/execute-step-custom.usecase';
-import { AddDelayJob, AddJob, MergeOrCreateDigest } from './usecases/add-job';
 import { StoreSubscriberJobs } from './usecases/store-subscriber-jobs';
 import { SubscriberJobBound } from './usecases/subscriber-job-bound/subscriber-job-bound.usecase';
 
@@ -73,12 +87,6 @@ const enterpriseImports = (): Array<Type | DynamicModule | Promise<DynamicModule
         const activeWorkers = workersToProcess.length ? workersToProcess : Object.values(JobTopicNameEnum);
         modules.push(require('@novu/ee-billing')?.BillingModule.forRoot(activeWorkers));
       }
-
-      if (require('@novu/ee-echo-worker')?.EchoGatewayModule) {
-        Logger.log('Importing enterprise chimera connector module', 'EnterpriseImport');
-
-        modules.push(require('@novu/ee-echo-worker')?.EchoGatewayModule);
-      }
     }
   } catch (e) {
     Logger.error(e, `Unexpected error while importing enterprise modules`, 'EnterpriseImport');
@@ -86,10 +94,55 @@ const enterpriseImports = (): Array<Type | DynamicModule | Promise<DynamicModule
 
   return modules;
 };
-const REPOSITORIES = [JobRepository];
+
+const REPOSITORIES = [
+  JobRepository,
+  CommunityOrganizationRepository,
+  PreferencesRepository,
+  CommunityUserRepository,
+  ChannelEndpointRepository,
+  ChannelConnectionRepository,
+  ContextRepository,
+];
+
+const webhookProvider: Provider = {
+  provide: SendWebhookMessage,
+  useClass: (() => {
+    const isEnterprise = process.env.NOVU_ENTERPRISE === 'true' || process.env.CI_EE_TEST === 'true';
+
+    if (isEnterprise) {
+      Logger.log('Using enterprise SendWebhookMessage provider', 'EnterpriseProvider');
+      return SendWebhookMessage;
+    } else {
+      Logger.log('Using noop SendWebhookMessage provider', 'EnterpriseProvider');
+      return NoopSendWebhookMessage;
+    }
+  })(),
+};
+
+const svixProvider: Provider = {
+  provide: 'SVIX_CLIENT',
+  useFactory: () => {
+    const isEnterprise = process.env.NOVU_ENTERPRISE === 'true' || process.env.CI_EE_TEST === 'true';
+
+    if (isEnterprise) {
+      Logger.log('Using enterprise SvixProviderService provider', 'EnterpriseProvider');
+      const apiKey = process.env.SVIX_API_KEY;
+      if (!apiKey) {
+        return null;
+      }
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { Svix } = require('svix');
+      return new Svix(apiKey);
+    } else {
+      Logger.log('Using noop SvixProviderService provider', 'EnterpriseProvider');
+      return null;
+    }
+  },
+};
 
 const USE_CASES = [
-  AddDelayJob,
+  TierRestrictionsValidateUsecase,
   MergeOrCreateDigest,
   AddJob,
   CalculateLimitNovuIntegration,
@@ -97,6 +150,7 @@ const USE_CASES = [
   CompileTemplate,
   CreateExecutionDetails,
   ConditionsFilter,
+  NormalizeVariables,
   BulkCreateExecutionDetails,
   Digest,
   GetDecryptedIntegrations,
@@ -107,8 +161,6 @@ const USE_CASES = [
   GetNovuProviderCredentials,
   SelectIntegration,
   SelectVariant,
-  GetSubscriberPreference,
-  GetSubscriberGlobalPreference,
   GetSubscriberTemplatePreference,
   HandleLastFailedJob,
   ProcessTenant,
@@ -121,24 +173,29 @@ const USE_CASES = [
   SendMessageInApp,
   SendMessagePush,
   SendMessageSms,
+  Throttle,
   ExecuteStepCustom,
   StoreSubscriberJobs,
   SetJobAsCompleted,
   SetJobAsFailed,
   TriggerEvent,
   UpdateJobStatus,
+  ProcessUnsnoozeJob,
   WebhookFilterBackoffStrategy,
   GetTopicSubscribersUseCase,
-  getFeatureFlag,
   SubscriberJobBound,
   TriggerBroadcast,
   TriggerMulticast,
   CompileInAppTemplate,
   InboundEmailParse,
-  ExecutionLogRoute,
+  ExecuteBridgeJob,
+  GetPreferences,
+  WorkflowRunService,
+  GetSubscriberSchedule,
+  ResolveChannelEndpoints,
 ];
 
-const PROVIDERS: Provider[] = [];
+const PROVIDERS: Provider[] = [RedisThrottleService];
 const activeWorkersToken: any = {
   provide: 'ACTIVE_WORKERS',
   useFactory: (...args: any[]) => {
@@ -158,10 +215,28 @@ const memoryQueueService = {
   },
 };
 
+const inMemoryProviderService = {
+  provide: InMemoryProviderService,
+  useFactory: (workflowInMemoryProviderService: WorkflowInMemoryProviderService) => {
+    return workflowInMemoryProviderService.inMemoryProviderService;
+  },
+  inject: [WorkflowInMemoryProviderService],
+};
+
 @Module({
   imports: [SharedModule, ...enterpriseImports()],
   controllers: [],
-  providers: [memoryQueueService, ...ACTIVE_WORKERS, ...PROVIDERS, ...USE_CASES, ...REPOSITORIES, activeWorkersToken],
+  providers: [
+    memoryQueueService,
+    inMemoryProviderService,
+    ...ACTIVE_WORKERS,
+    ...PROVIDERS,
+    ...USE_CASES,
+    ...REPOSITORIES,
+    activeWorkersToken,
+    webhookProvider,
+    svixProvider,
+  ],
   exports: [...PROVIDERS, ...USE_CASES, ...REPOSITORIES, activeWorkersToken],
 })
 export class WorkflowModule implements OnApplicationShutdown {

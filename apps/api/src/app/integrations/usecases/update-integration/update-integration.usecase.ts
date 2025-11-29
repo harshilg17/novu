@@ -1,16 +1,17 @@
-import { BadRequestException, Injectable, NotFoundException, Inject, Logger, ConflictException } from '@nestjs/common';
-import { IntegrationEntity, IntegrationRepository } from '@novu/dal';
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   AnalyticsService,
-  encryptCredentials,
   buildIntegrationKey,
+  encryptCredentials,
+  FeatureFlagsService,
   InvalidateCacheService,
+  PinoLogger,
 } from '@novu/application-generic';
-import { CHANNELS_WITH_PRIMARY } from '@novu/shared';
-
-import { UpdateIntegrationCommand } from './update-integration.command';
-import { CheckIntegration } from '../check-integration/check-integration.usecase';
+import { IntegrationEntity, IntegrationRepository, OrganizationEntity } from '@novu/dal';
+import { CHANNELS_WITH_PRIMARY, FeatureFlagsKeysEnum } from '@novu/shared';
 import { CheckIntegrationCommand } from '../check-integration/check-integration.command';
+import { CheckIntegration } from '../check-integration/check-integration.usecase';
+import { UpdateIntegrationCommand } from './update-integration.command';
 
 @Injectable()
 export class UpdateIntegration {
@@ -19,8 +20,12 @@ export class UpdateIntegration {
   constructor(
     private invalidateCache: InvalidateCacheService,
     private integrationRepository: IntegrationRepository,
-    private analyticsService: AnalyticsService
-  ) {}
+    private analyticsService: AnalyticsService,
+    private featureFlagService: FeatureFlagsService,
+    private logger: PinoLogger
+  ) {
+    this.logger.setContext(this.constructor.name);
+  }
 
   private async calculatePriorityAndPrimaryForActive({
     existingIntegration,
@@ -94,7 +99,7 @@ export class UpdateIntegration {
   }
 
   async execute(command: UpdateIntegrationCommand): Promise<IntegrationEntity> {
-    Logger.verbose('Executing Update Integration Command');
+    this.logger.trace('Executing Update Integration Command');
 
     const existingIntegration = await this.integrationRepository.findOne({
       _id: command.integrationId,
@@ -123,11 +128,19 @@ export class UpdateIntegration {
       active: command.active,
     });
 
-    await this.invalidateCache.invalidateQuery({
-      key: buildIntegrationKey().invalidate({
-        _organizationId: command.organizationId,
-      }),
+    const isInvalidationDisabled = await this.featureFlagService.getFlag({
+      key: FeatureFlagsKeysEnum.IS_INTEGRATION_INVALIDATION_DISABLED,
+      defaultValue: false,
+      organization: { _id: command.organizationId } as OrganizationEntity,
     });
+
+    if (!isInvalidationDisabled) {
+      await this.invalidateCache.invalidateQuery({
+        key: buildIntegrationKey().invalidate({
+          _organizationId: command.organizationId,
+        }),
+      });
+    }
 
     const environmentId = command.environmentId ?? existingIntegration._environmentId;
 
@@ -165,6 +178,10 @@ export class UpdateIntegration {
 
     if (command.credentials) {
       updatePayload.credentials = encryptCredentials(command.credentials);
+    }
+
+    if (command.configurations) {
+      updatePayload.configurations = command.configurations;
     }
 
     if (command.conditions) {

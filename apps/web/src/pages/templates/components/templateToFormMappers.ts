@@ -1,16 +1,18 @@
 import {
-  INotificationTemplate,
-  ICreateNotificationTemplateDto,
-  DigestTypeEnum,
-  INotificationTemplateStep,
+  ActorTypeEnum,
+  ChannelCTATypeEnum,
   DelayTypeEnum,
+  DigestTypeEnum,
   DigestUnitEnum,
+  ICreateNotificationTemplateDto,
+  INotificationTemplate,
+  INotificationTemplateStep,
+  IStepVariant,
   IWorkflowStepMetadata,
   MonthlyTypeEnum,
-  IStepVariant,
   NotificationStepDto,
+  StepTypeEnum,
 } from '@novu/shared';
-import { StepTypeEnum, ActorTypeEnum, ChannelCTATypeEnum } from '@novu/shared';
 import { v4 as uuid4 } from 'uuid';
 
 import type { IForm, IFormStep } from './formTypes';
@@ -56,7 +58,7 @@ const mapToInAppFormStep = (item: INotificationTemplateStep | IStepVariant): IFo
           type: ActorTypeEnum.NONE,
           data: null,
         },
-    enableAvatar: item?.template?.actor?.type && item?.template?.actor.type !== ActorTypeEnum.NONE ? true : false,
+    enableAvatar: !!(item?.template?.actor?.type && item?.template?.actor.type !== ActorTypeEnum.NONE),
     cta: {
       data: item?.template?.cta?.data ?? { url: '' },
       type: ChannelCTATypeEnum.REDIRECT,
@@ -67,7 +69,7 @@ const mapToInAppFormStep = (item: INotificationTemplateStep | IStepVariant): IFo
 
 const mapToDigestFormStep = (item: INotificationTemplateStep | IStepVariant): IFormStep => {
   const { metadata, template, ...rest } = item;
-  const variants = !!('variants' in item) ? item.variants?.map((variant) => mapToDigestFormStep(variant)) : undefined;
+  const variants = 'variants' in item ? item.variants?.map((variant) => mapToDigestFormStep(variant)) : undefined;
 
   if (!metadata) {
     return {
@@ -77,7 +79,7 @@ const mapToDigestFormStep = (item: INotificationTemplateStep | IStepVariant): IF
     };
   }
 
-  if (metadata.type === DigestTypeEnum.BACKOFF || metadata.type === DigestTypeEnum.REGULAR) {
+  if ('type' in metadata && (metadata.type === DigestTypeEnum.BACKOFF || metadata.type === DigestTypeEnum.REGULAR)) {
     return {
       ...rest,
       variants,
@@ -87,7 +89,7 @@ const mapToDigestFormStep = (item: INotificationTemplateStep | IStepVariant): IF
         digestKey: metadata.digestKey,
         regular: {
           amount: `${metadata.amount}`,
-          unit: metadata.unit,
+          unit: metadata.unit as DigestUnitEnum,
           backoff: metadata.backoff,
           backoffAmount: `${metadata.backoffAmount}`,
           backoffUnit: metadata.backoffUnit,
@@ -96,7 +98,7 @@ const mapToDigestFormStep = (item: INotificationTemplateStep | IStepVariant): IF
     };
   }
 
-  if (metadata.type === DigestTypeEnum.TIMED) {
+  if ('type' in metadata && metadata.type === DigestTypeEnum.TIMED) {
     return {
       ...rest,
       variants,
@@ -105,7 +107,7 @@ const mapToDigestFormStep = (item: INotificationTemplateStep | IStepVariant): IF
         type: metadata.type,
         digestKey: metadata.digestKey,
         timed: {
-          unit: metadata.unit,
+          unit: metadata.unit as DigestUnitEnum,
           ...(metadata.unit === DigestUnitEnum.MINUTES && { minutes: { amount: `${metadata.amount}` } }),
           ...(metadata.unit === DigestUnitEnum.HOURS && { hours: { amount: `${metadata.amount}` } }),
           ...(metadata.unit === DigestUnitEnum.DAYS && {
@@ -142,7 +144,7 @@ const mapToDigestFormStep = (item: INotificationTemplateStep | IStepVariant): IF
 
 const mapToDelayFormStep = (item: INotificationTemplateStep | IStepVariant): IFormStep => {
   const { metadata, template, ...rest } = item;
-  const variants = !!('variants' in item) ? item.variants?.map((variant) => mapToDelayFormStep(variant)) : undefined;
+  const variants = 'variants' in item ? item.variants?.map((variant) => mapToDelayFormStep(variant)) : undefined;
 
   if (!metadata) {
     return {
@@ -152,7 +154,7 @@ const mapToDelayFormStep = (item: INotificationTemplateStep | IStepVariant): IFo
     };
   }
 
-  if (metadata.type === DelayTypeEnum.REGULAR) {
+  if ('type' in metadata && metadata.type === DelayTypeEnum.REGULAR) {
     return {
       ...rest,
       variants,
@@ -167,7 +169,7 @@ const mapToDelayFormStep = (item: INotificationTemplateStep | IStepVariant): IFo
     };
   }
 
-  if (metadata.type === DelayTypeEnum.SCHEDULED) {
+  if ('type' in metadata && metadata.type === DelayTypeEnum.SCHEDULED) {
     return {
       ...rest,
       variants,

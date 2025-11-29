@@ -1,24 +1,24 @@
-import { Divider } from '@mantine/core';
+import { Divider, Button as MantineButton } from '@mantine/core';
 import styled from '@emotion/styled';
-import { Button as MantineButton } from '@mantine/core';
 
-import { colors, GitHub, Google, Text } from '@novu/design-system';
+import { colors, GitHub, Text } from '@novu/design-system';
 
+import { PropsWithChildren } from 'react';
 import { When } from '../../../components/utils/When';
-import { IS_DOCKER_HOSTED } from '../../../config';
-import { buildGithubLink, buildGoogleLink, buildVercelGithubLink } from './gitHubUtils';
-import { useVercelParams } from '../../../hooks';
+import { IS_SELF_HOSTED } from '../../../config';
+import { buildGithubLink } from './gitHubUtils';
 
-export function OAuth({ invitationToken }: { invitationToken?: string | undefined }) {
-  const { isFromVercel, code, next, configurationId } = useVercelParams();
-
-  const githubLink = isFromVercel
-    ? buildVercelGithubLink({ code, next, configurationId })
-    : buildGithubLink({ invitationToken });
-  const googleLink = buildGoogleLink({ invitationToken });
+export function OAuth({
+  invitationToken,
+  isLoginPage = false,
+}: {
+  invitationToken?: string | undefined;
+  isLoginPage?: boolean;
+}) {
+  const githubLink = buildGithubLink({ invitationToken, isLoginPage });
 
   return (
-    <When truthy={!IS_DOCKER_HOSTED}>
+    <When truthy={!IS_SELF_HOSTED}>
       <>
         <Container>
           <OAuthButton
@@ -34,19 +34,6 @@ export function OAuth({ invitationToken }: { invitationToken?: string | undefine
           >
             Sign In with GitHub
           </OAuthButton>
-          {/*<OAuthButton
-            component="a"
-            href={googleLink}
-            my={30}
-            variant="white"
-            fullWidth
-            radius="md"
-            leftIcon={<Google />}
-            data-test-id="google-button"
-            sx={{ color: colors.B40, fontSize: '16px', fontWeight: 700, height: '50px', marginLeft: 10 }}
-          >
-            Sign In with Google
-          </OAuthButton>*/}
         </Container>
         <Divider label={<Text color={colors.B40}>Or</Text>} color={colors.B30} labelPosition="center" my="md" />
       </>
@@ -59,16 +46,18 @@ const Container = styled.div`
   justify-content: space-between;
 `;
 
-const OAuthButton = styled(MantineButton)<{
-  component: 'a';
-  my: number;
-  href: string;
-  variant: 'white';
-  fullWidth: boolean;
-  radius: 'md';
-  leftIcon: any;
-  sx: any;
-}>`
+const OAuthButton = styled(MantineButton)<
+  PropsWithChildren<{
+    component: 'a';
+    my: number;
+    href: string;
+    variant: 'white';
+    fullWidth: boolean;
+    radius: 'md';
+    leftIcon: any;
+    sx: any;
+  }>
+>`
   :hover {
     color: ${colors.B40};
   }

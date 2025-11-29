@@ -2,9 +2,7 @@ import React, { Dispatch } from 'react';
 import { Stack } from '@mantine/core';
 import { NavigateFunction } from 'react-router-dom';
 import { ChannelTypeEnum, UTM_CAMPAIGN_QUERY_PARAM } from '@novu/shared';
-import { Bell, Chat, Mail, Mobile, Sms } from '@novu/design-system';
 
-import { ROUTES } from '../../constants/routes.enum';
 import { WIDGET_EMBED_PATH } from '../../config';
 
 export const onBoardingSubscriberId = 'on-boarding-subscriber-id-123';
@@ -15,7 +13,6 @@ export const APPLICATION_IDENTIFIER = '<APPLICATION_IDENTIFIER>';
 export const API_KEY = '<API_KEY>';
 export const BACKEND_API_URL = '<BACKEND_API_URL>';
 export const BACKEND_SOCKET_URL = '<BACKEND_SOCKET_URL>';
-// eslint-disable-next-line max-len
 export const setupProject = `cd notification-center-demo && npm run setup:onboarding -- ${APPLICATION_IDENTIFIER} ${API_KEY} ${BACKEND_API_URL} ${BACKEND_SOCKET_URL}`;
 export const npmRunCommand = 'npm run dev';
 export const frameworkSetupTitle = 'Choose your go-to framework';
@@ -24,8 +21,6 @@ export const notificationCenterDocsUrl = `https://docs.novu.co/notification-cent
 export const discordInviteUrl = 'https://discord.gg/novu';
 export const demoSetupSecondaryTitle = 'Follow the installation steps to connect your app';
 
-export const getStartedSteps = { first: ROUTES.GET_STARTED, second: ROUTES.GET_STARTED_PREVIEW };
-
 interface ISnippetInstructions {
   instruction: React.ReactNode | string;
   snippet: string;
@@ -33,6 +28,7 @@ interface ISnippetInstructions {
 }
 
 const installReactNotificationCenter = 'npm install @novu/notification-center';
+const installReactInbox = 'npm install @novu/react';
 const installAngularNotificationCenter = 'npm install @novu/notification-center-angular';
 const installVueNotificationCenter = 'npm install @novu/notification-center-vue';
 
@@ -50,6 +46,15 @@ export const Header = () => {
         {({ unseenCount }) => <NotificationBell unseenCount={unseenCount} />}
       </PopoverNotificationCenter>
     </NovuProvider>
+  );
+};`;
+
+export const reactStarterSnippetV2 = `import React from 'react';
+import { Inbox } from '@novu/react';
+
+export const Header = () => {
+  return (
+    <Inbox subscriberId={'${onBoardingSubscriberId}'} applicationIdentifier={'${APPLICATION_IDENTIFIER}'} />
   );
 };`;
 
@@ -252,6 +257,20 @@ export const frameworkInstructions: { key: string; value: ISnippetInstructions[]
   },
 ];
 
+export const frameworkInstructionsV2: { key: string; value: ISnippetInstructions[] }[] = [
+  {
+    key: FrameworkEnum.REACT,
+    value: [
+      {
+        instruction: 'First you have to install the package:',
+        snippet: installReactInbox,
+        language: 'bash',
+      },
+      { instruction: 'Then import and render the components:', snippet: reactStarterSnippetV2 },
+    ],
+  },
+];
+
 export enum OnBoardingAnalyticsEnum {
   FRAMEWORK_SETUP_VISIT = 'In app frameworks select',
   FRAMEWORKS_SETUP_VISIT = 'Framework Setup Page Visit',
@@ -279,6 +298,7 @@ export enum OnBoardingAnalyticsEnum {
   IN_APP_SANDBOX_SUCCESS_VISIT = 'Success Page Visit - [In-App Sandbox - Success]',
   IN_APP_SANDBOX_RUN_TRIGGER_CLICK = 'Run Trigger Clicked - [In-App Sandbox]',
   CONFIGURE_LATER_CLICK = 'Configure Later Click',
+  BRIDGE_PLAYGROUND_CONTINUE_CLICK = 'Continue Click [Bridge Playground]',
 
   // Onboarding Experiment
   ONBOARDING_EXPERIMENT_TEST_NOTIFICATION = 'Button Clicked - [Onboarding]',
@@ -288,59 +308,6 @@ export enum FlowTypeEnum {
   IN_APP = 'in_app',
   OTHER = 'other',
 }
-
-export const quickStartChannels: IQuickStartChannelConfiguration[] = [
-  {
-    Icon: Mail,
-    title: 'Email',
-    displayName: 'Email',
-    type: ChannelTypeEnum.EMAIL,
-    description: '🎉  Try our gift: 300 emails Use Novu provider for free or change the provider to yours',
-    clickHandler: (options) => {
-      options.setClickedChannel({ open: true, channelType: options.channelType });
-    },
-  },
-  {
-    Icon: Bell,
-    title: 'In-App notifications',
-    displayName: 'In-App',
-    type: ChannelTypeEnum.IN_APP,
-    description: 'A set of APIs and components to create a customized notification center',
-    clickHandler: (options) => {
-      options.navigate(ROUTES.QUICK_START_NOTIFICATION_CENTER);
-    },
-  },
-  {
-    Icon: Mobile,
-    title: 'Push',
-    displayName: 'Push',
-    type: ChannelTypeEnum.PUSH,
-    description: 'Set up an integration with FCM, APNS or any other mobile push provider',
-    clickHandler: (options) => {
-      options.setClickedChannel({ open: true, channelType: options.channelType });
-    },
-  },
-  {
-    Icon: Chat,
-    title: 'Chat',
-    displayName: 'Chat',
-    type: ChannelTypeEnum.CHAT,
-    description: 'Connect chat apps such as Slack, Discord and Teams.',
-    clickHandler: (container) => {
-      container.setClickedChannel({ open: true, channelType: container.channelType });
-    },
-  },
-  {
-    Icon: Sms,
-    title: 'SMS',
-    displayName: 'SMS',
-    type: ChannelTypeEnum.SMS,
-    description: 'Connect to a SMS provider to start sending SMS programmatically',
-    clickHandler: (options) => {
-      options.setClickedChannel({ open: true, channelType: options.channelType });
-    },
-  },
-];
 
 export interface IQuickStartChannelConfiguration {
   Icon: React.FC<any>;

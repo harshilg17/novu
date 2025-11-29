@@ -1,26 +1,30 @@
-import { createContext, useEffect, useMemo, useCallback, useContext, useState } from 'react';
-import slugify from 'slugify';
-import { FormProvider, useForm, useFieldArray, FieldErrors } from 'react-hook-form';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { FieldErrors, FormProvider, useFieldArray, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useParams } from 'react-router-dom';
-import * as cloneDeep from 'lodash.clonedeep';
+import cloneDeep from 'lodash.clonedeep';
 import {
+  ActorTypeEnum,
   DelayTypeEnum,
   DigestTypeEnum,
   DigestUnitEnum,
+  EmailBlockTypeEnum,
+  IEmailBlock,
   INotificationTemplate,
   INotificationTrigger,
-  NotificationTemplateTypeEnum,
+  isBridgeWorkflow,
+  StepTypeEnum,
+  TextAlignEnum,
+  slugify,
 } from '@novu/shared';
-import * as Sentry from '@sentry/react';
-import { StepTypeEnum, ActorTypeEnum, EmailBlockTypeEnum, IEmailBlock, TextAlignEnum } from '@novu/shared';
+import { captureException } from '@sentry/react';
 
+import { v4 as uuid4 } from 'uuid';
 import type { IForm, IFormStep, ITemplates } from './formTypes';
 import { useTemplateController } from './useTemplateController';
-import { mapNotificationTemplateToForm, mapFormToCreateNotificationTemplate } from './templateToFormMappers';
+import { mapFormToCreateNotificationTemplate, mapNotificationTemplateToForm } from './templateToFormMappers';
 import { errorMessage, successMessage } from '../../../utils/notifications';
 import { schema } from './notificationTemplateSchema';
-import { v4 as uuid4 } from 'uuid';
 import { useEffectOnce, useNotificationGroup } from '../../../hooks';
 import { useCreate } from '../hooks/useCreate';
 import { stepNames } from '../constants';
@@ -69,8 +73,8 @@ const makeStep = (channelType: StepTypeEnum, id: string): IFormStep => {
         digestKey: '',
         type: DigestTypeEnum.REGULAR,
         regular: {
-          unit: DigestUnitEnum.MINUTES,
-          amount: '5',
+          unit: DigestUnitEnum.SECONDS,
+          amount: '30',
           backoff: false,
         },
       },
@@ -119,17 +123,12 @@ export const makeVariantFromStep = (
   };
 };
 
-interface AddVariantResult {
-  variant: IFormStep;
-  variantIndex: number;
-}
-
-interface INotificationTemplateWithChimera extends INotificationTemplate {
-  chimera?: boolean;
+interface INotificationTemplateWithBridge extends INotificationTemplate {
+  bridge?: boolean;
 }
 
 interface ITemplateEditorFormContext {
-  template?: INotificationTemplateWithChimera;
+  template?: INotificationTemplateWithBridge;
   isLoading: boolean;
   isCreating: boolean;
   isUpdating: boolean;
@@ -155,28 +154,26 @@ const TemplateEditorFormContext = createContext<ITemplateEditorFormContext>({
   deleteVariant: () => {},
 });
 
-const defaultValues: IForm = {
-  name: 'Untitled',
-  notificationGroupId: '',
-  description: '',
-  identifier: '',
-  tags: [],
-  critical: true,
-  steps: [],
-  preferenceSettings: {
-    email: true,
-    sms: true,
-    in_app: true,
-    chat: true,
-    push: true,
-  },
-};
-
 const TemplateEditorFormProvider = ({ children }) => {
   const { templateId = '' } = useParams<{ templateId?: string }>();
   const methods = useForm<IForm>({
-    resolver: zodResolver(schema),
-    defaultValues,
+    resolver: zodResolver(schema as any),
+    defaultValues: {
+      name: 'Untitled',
+      notificationGroupId: '',
+      description: '',
+      identifier: '',
+      tags: [],
+      critical: true,
+      steps: [],
+      preferenceSettings: {
+        email: true,
+        sms: true,
+        in_app: true,
+        chat: true,
+        push: true,
+      },
+    },
     mode: 'onChange',
   });
   const [trigger, setTrigger] = useState<INotificationTrigger>();
@@ -195,23 +192,21 @@ const TemplateEditorFormProvider = ({ children }) => {
     if (!template?.triggers[0].identifier.includes('untitled')) {
       return;
     }
-    const newIdentifier = slugify(name, {
-      lower: true,
-      strict: true,
-    });
+
+    const newIdentifier = slugify(name);
 
     if (newIdentifier === identifier) {
       return;
     }
 
     methods.setValue('identifier', newIdentifier);
+
     if (trigger) {
       setTrigger({
         ...trigger,
         identifier: newIdentifier,
       });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name]);
 
   const { template, isLoading, isCreating, isUpdating, isDeleting, updateNotificationTemplate } =
@@ -233,6 +228,7 @@ const TemplateEditorFormProvider = ({ children }) => {
   const onSubmit = useCallback(
     async (form: IForm, showMessage = true) => {
       const payloadToCreate = mapFormToCreateNotificationTemplate(form);
+
       try {
         const response = await updateNotificationTemplate({
           id: templateId,
@@ -241,6 +237,7 @@ const TemplateEditorFormProvider = ({ children }) => {
             identifier: form.identifier,
           },
         });
+
         setTrigger(response.triggers[0]);
         reset(mapNotificationTemplateToForm(response));
 
@@ -248,7 +245,7 @@ const TemplateEditorFormProvider = ({ children }) => {
           successMessage('Trigger code is updated successfully', 'workflowSaved');
         }
       } catch (e: any) {
-        Sentry.captureException(e);
+        captureException(e);
 
         errorMessage(e.message || 'Unexpected error occurred');
       }
@@ -285,9 +282,11 @@ const TemplateEditorFormProvider = ({ children }) => {
       const workflowSteps = methods.getValues('steps');
       const stepToVariant = workflowSteps.find((step) => step.uuid === stepUuid);
       const index = workflowSteps.findIndex((item) => item.uuid === stepUuid);
+
       if (!stepToVariant) {
         return;
       }
+
       // remove the variant with the variantUuid
       const newVariants = stepToVariant?.variants?.filter((variant) => variant.uuid !== variantUuid);
 
@@ -303,13 +302,13 @@ const TemplateEditorFormProvider = ({ children }) => {
     () => ({
       template: {
         ...template,
-        chimera: template?.type === NotificationTemplateTypeEnum.ECHO,
-      } as INotificationTemplateWithChimera,
+        bridge: isBridgeWorkflow(template?.type),
+      } as INotificationTemplateWithBridge,
       isLoading: isLoading || loadingGroups,
       isCreating,
       isUpdating,
       isDeleting,
-      trigger: trigger,
+      trigger,
       onSubmit,
       onInvalid,
       addStep,

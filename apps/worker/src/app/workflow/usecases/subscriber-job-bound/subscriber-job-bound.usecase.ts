@@ -1,33 +1,32 @@
-import { Injectable, Logger } from '@nestjs/common';
-
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import type { EventType, Trace } from '@novu/application-generic';
 import {
-  JobRepository,
-  NotificationTemplateEntity,
-  NotificationTemplateRepository,
-  IntegrationRepository,
-} from '@novu/dal';
+  AnalyticsService,
+  CreateNotificationJobs,
+  CreateNotificationJobsCommand,
+  CreateOrUpdateSubscriberCommand,
+  CreateOrUpdateSubscriberUseCase,
+  GetPreferences,
+  GetPreferencesCommand,
+  Instrument,
+  InstrumentUsecase,
+  LogRepository,
+  mapEventTypeToTitle,
+  PinoLogger,
+  TraceLogRepository,
+} from '@novu/application-generic';
+import { IntegrationRepository, NotificationTemplateEntity, NotificationTemplateRepository } from '@novu/dal';
 import {
+  buildWorkflowPreferences,
   ChannelTypeEnum,
   InAppProviderIdEnum,
   ISubscribersDefine,
   ProvidersIdEnum,
+  ResourceTypeEnum,
+  SeverityLevelEnum,
   STEP_TYPE_TO_CHANNEL_TYPE,
 } from '@novu/shared';
 import { StoreSubscriberJobs, StoreSubscriberJobsCommand } from '../store-subscriber-jobs';
-import {
-  AnalyticsService,
-  ApiException,
-  buildNotificationTemplateKey,
-  CachedEntity,
-  CreateNotificationJobs,
-  CreateNotificationJobsCommand,
-  Instrument,
-  InstrumentUsecase,
-  PinoLogger,
-  ProcessSubscriber,
-  ProcessSubscriberCommand,
-  ProcessTenant,
-} from '@novu/application-generic';
 import { SubscriberJobBoundCommand } from './subscriber-job-bound.command';
 
 const LOG_CONTEXT = 'SubscriberJobBoundUseCase';
@@ -37,13 +36,13 @@ export class SubscriberJobBound {
   constructor(
     private storeSubscriberJobs: StoreSubscriberJobs,
     private createNotificationJobs: CreateNotificationJobs,
-    private processSubscriber: ProcessSubscriber,
+    private createOrUpdateSubscriberUsecase: CreateOrUpdateSubscriberUseCase,
     private integrationRepository: IntegrationRepository,
-    private jobRepository: JobRepository,
     private notificationTemplateRepository: NotificationTemplateRepository,
-    private processTenant: ProcessTenant,
     private logger: PinoLogger,
-    private analyticsService: AnalyticsService
+    private analyticsService: AnalyticsService,
+    private traceLogRepository: TraceLogRepository,
+    private getPreferences: GetPreferences
   ) {}
 
   @InstrumentUsecase()
@@ -52,6 +51,7 @@ export class SubscriberJobBound {
       transactionId: command.transactionId,
       environmentId: command.environmentId,
       organizationId: command.organizationId,
+      contextKeys: command.contextKeys,
     });
 
     const {
@@ -65,29 +65,38 @@ export class SubscriberJobBound {
       identifier,
       _subscriberSource,
       requestCategory,
+      topics,
+      contextKeys,
     } = command;
 
-    const template = await this.getNotificationTemplate({
-      _id: templateId,
-      environmentId: environmentId,
-    });
+    const template = command.bridge?.workflow
+      ? await this.getCodeFirstWorkflow(command)
+      : await this.getWorkflow({
+          _id: templateId,
+          environmentId,
+        });
 
     if (!template) {
-      throw new ApiException(`Workflow id ${templateId} was not found`);
+      throw new BadRequestException(`Workflow id ${templateId} was not found`);
     }
 
     const templateProviderIds = await this.getProviderIdsForTemplate(environmentId, template);
 
-    await this.validateSubscriberIdProperty(subscriber);
+    await this.validateSubscriberIdProperty(command, subscriber);
 
     /**
      * Due to Mixpanel HotSharding, we don't want to pass userId for production volume
      */
-    const segmentUserId = ['test-workflow', 'digest-playground'].includes(command.payload.__source) ? userId : '';
+    const segmentUserId = ['test-workflow', 'digest-playground', 'dashboard', 'inbox-onboarding'].includes(
+      command.payload.__source
+    )
+      ? userId
+      : '';
 
     this.analyticsService.mixpanelTrack('Notification event trigger - [Triggers]', segmentUserId, {
       name: template.name,
-      type: template?.type || 'REGULAR',
+      type: template?.type || ResourceTypeEnum.REGULAR,
+      origin: template?.origin,
       transactionId: command.transactionId,
       _template: template._id,
       _organization: command.organizationId,
@@ -95,24 +104,29 @@ export class SubscriberJobBound {
       source: command.payload.__source || 'api',
       subscriberSource: _subscriberSource || null,
       requestCategory: requestCategory || null,
+      statelessWorkflow: !!command.bridge?.url,
     });
 
-    const subscriberProcessed = await this.processSubscriber.execute(
-      ProcessSubscriberCommand.create({
+    const subscriberProcessed = await this.createOrUpdateSubscriberUsecase.execute(
+      CreateOrUpdateSubscriberCommand.create({
         environmentId,
         organizationId,
-        userId,
-        subscriber,
+        subscriberId: subscriber?.subscriberId,
+        email: subscriber?.email,
+        firstName: subscriber?.firstName,
+        lastName: subscriber?.lastName,
+        phone: subscriber?.phone,
+        avatar: subscriber?.avatar,
+        locale: subscriber?.locale,
+        timezone: subscriber?.timezone,
+        data: subscriber?.data,
+        channels: subscriber?.channels,
+        activeWorkerName: process.env.ACTIVE_WORKER,
       })
     );
 
     // If no subscriber makes no sense to try to create notification
     if (!subscriberProcessed) {
-      /**
-       * TODO: Potentially add a CreateExecutionDetails entry. Right now we
-       * have the limitation we need a job to be created for that. Here there
-       * is no job at this point.
-       */
       Logger.warn(
         `Subscriber ${JSON.stringify(subscriber.subscriberId)} of organization ${
           command.organizationId
@@ -120,7 +134,31 @@ export class SubscriberJobBound {
         LOG_CONTEXT
       );
 
+      await this.createSubscriberTrace(
+        command,
+        'subscriber_validation_failed',
+        'warning',
+        `Subscriber ${subscriber.subscriberId} was not processed, workflow run execution halted.`
+      );
+
       return;
+    }
+
+    const severity = command.overrides.severity ?? template.severity ?? SeverityLevelEnum.NONE;
+
+    let critical = false;
+    if (command.bridge?.workflow) {
+      critical = command.bridge.workflow.preferences?.all?.readOnly ?? false;
+    } else {
+      const preferences = await this.getPreferences.safeExecute(
+        GetPreferencesCommand.create({
+          environmentId,
+          organizationId,
+          subscriberId: subscriberProcessed._id,
+          templateId,
+        })
+      );
+      critical = preferences.preferences.all.readOnly;
     }
 
     const createNotificationJobsCommand: CreateNotificationJobsCommand = {
@@ -136,6 +174,21 @@ export class SubscriberJobBound {
       transactionId: command.transactionId,
       userId,
       tenant,
+      topics,
+      bridgeUrl: command.bridge?.url,
+      /*
+       * Only populate preferences if the command contains a `bridge` property,
+       * indicating that the execution is stateless.
+       *
+       * TODO: refactor the Worker execution to handle both stateless and stateful workflows
+       * transparently.
+       */
+      ...(command.bridge?.workflow && {
+        preferences: buildWorkflowPreferences(command.bridge?.workflow?.preferences),
+      }),
+      severity,
+      critical,
+      ...(contextKeys && { contextKeys }),
     };
 
     if (actor) {
@@ -155,6 +208,44 @@ export class SubscriberJobBound {
     );
   }
 
+  private async getCodeFirstWorkflow(command: SubscriberJobBoundCommand): Promise<NotificationTemplateEntity | null> {
+    const bridgeWorkflow = command.bridge?.workflow;
+
+    if (!bridgeWorkflow) {
+      return null;
+    }
+
+    const syncedWorkflowId = (
+      await this.notificationTemplateRepository.findByTriggerIdentifier(
+        command.environmentId,
+        bridgeWorkflow.workflowId
+      )
+    )?._id;
+
+    /*
+     * Cast used to convert data type for further processing.
+     * todo Needs review for potential data corruption.
+     */
+    return {
+      ...bridgeWorkflow,
+      type: ResourceTypeEnum.BRIDGE,
+      _id: syncedWorkflowId,
+      steps: bridgeWorkflow.steps.map((step) => {
+        const stepControlVariables = command.controls?.steps?.[step.stepId];
+
+        return {
+          ...step,
+          bridgeUrl: command.bridge?.url,
+          controlVariables: stepControlVariables,
+          active: true,
+          template: {
+            type: step.type,
+          },
+        };
+      }),
+    } as unknown as NotificationTemplateEntity;
+  }
+
   @Instrument()
   private async getProviderId(environmentId: string, channelType: ChannelTypeEnum): Promise<ProvidersIdEnum> {
     const integration = await this.integrationRepository.findOne(
@@ -170,11 +261,20 @@ export class SubscriberJobBound {
   }
 
   @Instrument()
-  private async validateSubscriberIdProperty(subscriber: ISubscribersDefine): Promise<boolean> {
+  private async validateSubscriberIdProperty(
+    command: SubscriberJobBoundCommand,
+    subscriber: ISubscribersDefine
+  ): Promise<boolean> {
     const subscriberIdExists = typeof subscriber === 'string' ? subscriber : subscriber.subscriberId;
 
     if (!subscriberIdExists) {
-      throw new ApiException(
+      await this.createSubscriberTrace(
+        command,
+        'subscriber_validation_failed',
+        'warning',
+        `Subscriber ${subscriber.subscriberId} is missing a valid subscriberId, workflow run execution halted.`
+      );
+      throw new BadRequestException(
         'subscriberId under property to is not configured, please make sure all subscribers contains subscriberId property'
       );
     }
@@ -182,14 +282,7 @@ export class SubscriberJobBound {
     return true;
   }
 
-  @CachedEntity({
-    builder: (command: { _id: string; environmentId: string }) =>
-      buildNotificationTemplateKey({
-        _environmentId: command.environmentId,
-        _id: command._id,
-      }),
-  })
-  private async getNotificationTemplate({ _id, environmentId }: { _id: string; environmentId: string }) {
+  private async getWorkflow({ _id, environmentId }: { _id: string; environmentId: string }) {
     return await this.notificationTemplateRepository.findById(_id, environmentId);
   }
 
@@ -221,5 +314,50 @@ export class SubscriberJobBound {
     }
 
     return providers;
+  }
+
+  private async createSubscriberTrace(
+    command: SubscriberJobBoundCommand,
+    eventType: EventType,
+    status: 'success' | 'error' | 'warning' = 'success',
+    message?: string,
+    rawData?: any
+  ): Promise<void> {
+    if (!command.requestId) {
+      return;
+    }
+
+    try {
+      const traceData: Omit<Trace, 'id' | 'expires_at'> = {
+        created_at: LogRepository.formatDateTime64(new Date()),
+        organization_id: command.organizationId,
+        environment_id: command.environmentId,
+        user_id: command.userId,
+        subscriber_id: null,
+        external_subscriber_id: command.subscriber?.subscriberId || null,
+        event_type: eventType,
+        title: mapEventTypeToTitle(eventType),
+        message: message || null,
+        raw_data: rawData ? JSON.stringify(rawData) : null,
+        status,
+        entity_type: 'request',
+        entity_id: command.requestId,
+        workflow_run_identifier: command.identifier,
+        workflow_id: command.templateId,
+      };
+
+      await this.traceLogRepository.createRequest([traceData]);
+    } catch (error) {
+      this.logger.error(
+        {
+          error,
+          eventType,
+          transactionId: command.transactionId,
+          organizationId: command.organizationId,
+          environmentId: command.environmentId,
+        },
+        'Failed to create subscriber trace'
+      );
+    }
   }
 }

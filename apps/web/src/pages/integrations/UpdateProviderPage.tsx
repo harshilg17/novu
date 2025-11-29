@@ -1,7 +1,7 @@
 import { useNavigate, useParams } from 'react-router-dom';
 
-import { ROUTES } from '../../constants/routes.enum';
-import { UpdateProviderSidebar } from './components/multi-provider/UpdateProviderSidebar';
+import { ROUTES } from '../../constants/routes';
+import { UpdateProviderSidebar } from './components/multi-provider/v2';
 
 export function UpdateProviderPage() {
   const { integrationId } = useParams();

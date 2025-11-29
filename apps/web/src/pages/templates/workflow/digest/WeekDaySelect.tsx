@@ -4,9 +4,9 @@ import { colors } from '@novu/design-system';
 
 const useStyles = createStyles<string, { active: boolean; disabled: boolean; last: boolean }>(
   (theme: MantineTheme, _params) => {
-    const active = _params.active;
-    const disabled = _params.disabled;
-    const last = _params.last;
+    const { active } = _params;
+    const { disabled } = _params;
+    const { last } = _params;
     const isDark = theme.colorScheme === 'dark';
 
     const border = `1px solid ${isDark ? colors.B30 : colors.B60}`;

@@ -1,5 +1,4 @@
 import React from 'react';
-/* eslint-disable */
 export function BellGradient(props: React.ComponentPropsWithoutRef<'svg'>) {
   return (
     <svg width="30" height="31" viewBox="0 0 30 31" fill="none" xmlns="http://www.w3.org/2000/svg" {...props}>
@@ -17,7 +16,8 @@ export function BellGradient(props: React.ComponentPropsWithoutRef<'svg'>) {
           y1="26.4965"
           x2="15"
           y2="4.5"
-          gradientUnits="userSpaceOnUse">
+          gradientUnits="userSpaceOnUse"
+        >
           <stop stopColor="#FF512F" />
           <stop offset="1" stopColor="#DD2476" />
         </linearGradient>

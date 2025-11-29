@@ -1,12 +1,13 @@
-import { FilterQuery, QueryWithHelpers, Types } from 'mongoose';
-import { ChannelTypeEnum, StepTypeEnum } from '@novu/shared';
+import { ChannelTypeEnum, SeverityLevelEnum, StepTypeEnum } from '@novu/shared';
 import { subMonths, subWeeks } from 'date-fns';
+import { FilterQuery, QueryWithHelpers, Types } from 'mongoose';
 
-import { BaseRepository } from '../base-repository';
-import { NotificationEntity, NotificationDBModel } from './notification.entity';
-import { Notification } from './notification.schema';
 import type { EnforceEnvOrOrgIds } from '../../types';
+import { BaseRepository } from '../base-repository';
 import { EnvironmentId } from '../environment';
+import { NotificationDBModel, NotificationEntity } from './notification.entity';
+import { NotificationFeedItemEntity } from './notification.feed.Item.entity';
+import { Notification } from './notification.schema';
 
 export class NotificationRepository extends BaseRepository<
   NotificationDBModel,
@@ -30,17 +31,51 @@ export class NotificationRepository extends BaseRepository<
       channels?: ChannelTypeEnum[] | null;
       templates?: string[] | null;
       subscriberIds?: string[];
-      transactionId?: string;
+      transactionId?: string[];
+      topicKey?: string;
+      severity?: SeverityLevelEnum[] | null;
+      after?: string;
+      before?: string;
+      contextKeys?: string[];
     } = {},
     skip = 0,
     limit = 10
-  ) {
+  ): Promise<NotificationFeedItemEntity[]> {
     const requestQuery: FilterQuery<NotificationDBModel> = {
       _environmentId: environmentId,
     };
 
-    if (query.transactionId) {
-      requestQuery.transactionId = query.transactionId;
+    if (query.transactionId && query.transactionId.length > 0) {
+      requestQuery.transactionId = {
+        $in: query.transactionId,
+      };
+    }
+
+    if (query.topicKey) {
+      requestQuery['topics.topicKey'] = query.topicKey;
+    }
+
+    const severityCondition: Array<FilterQuery<NotificationDBModel>> = [];
+    const orConditions: Array<FilterQuery<NotificationDBModel>> = [];
+
+    if (query.severity && query.severity?.length > 0) {
+      if (query.severity.includes(SeverityLevelEnum.NONE)) {
+        severityCondition.push({ severity: { $exists: false } }, { severity: { $in: query.severity } });
+      } else {
+        requestQuery.severity = { $in: query.severity };
+      }
+    }
+
+    if (query.after || query.before) {
+      requestQuery.createdAt = {};
+
+      if (query.after) {
+        requestQuery.createdAt.$gte = query.after;
+      }
+
+      if (query.before) {
+        requestQuery.createdAt.$lte = query.before;
+      }
     }
 
     if (query?.templates) {
@@ -61,25 +96,74 @@ export class NotificationRepository extends BaseRepository<
       };
     }
 
+    if (query.contextKeys !== undefined) {
+      const contextQuery = this.buildContextExactMatchQuery(query.contextKeys);
+      requestQuery.$and = [...(requestQuery.$and ?? []), contextQuery];
+    }
+
+    // combine all $or conditions properly
+    if (severityCondition.length > 0) {
+      orConditions.push({ $or: severityCondition });
+    }
+    if (orConditions.length > 0) {
+      requestQuery.$and = [...(requestQuery.$and ?? []), ...orConditions];
+    }
+
     const response = await this.populateFeed(this.MongooseModel.find(requestQuery), environmentId)
       .read('secondaryPreferred')
       .skip(skip)
       .limit(limit)
       .sort('-createdAt');
 
-    return {
-      data: this.mapEntities(response),
-    };
+    return this.mapEntities(response) as unknown as NotificationFeedItemEntity[];
   }
 
-  public async getFeedItem(notificationId: string, _environmentId: string, _organizationId: string) {
+  public async getFeedItem(
+    notificationId: string,
+    _environmentId: string,
+    _organizationId: string
+  ): Promise<NotificationFeedItemEntity> {
     const requestQuery: FilterQuery<NotificationDBModel> = {
       _id: notificationId,
       _environmentId,
       _organizationId,
     };
 
-    return this.mapEntity(await this.populateFeed(this.MongooseModel.findOne(requestQuery), _environmentId));
+    return this.mapEntity(
+      await this.populateFeed(this.MongooseModel.findOne(requestQuery), _environmentId)
+    ) as unknown as NotificationFeedItemEntity;
+  }
+
+  public async findMetadataForTraces(
+    notificationId: string,
+    _environmentId: string,
+    _organizationId: string
+  ): Promise<NotificationFeedItemEntity> {
+    const requestQuery: FilterQuery<NotificationDBModel> = {
+      _id: notificationId,
+      _environmentId,
+      _organizationId,
+    };
+
+    return this.mapEntity(
+      await this.populateFeedWithoutExecutionDetails(this.MongooseModel.findOne(requestQuery), _environmentId)
+    ) as unknown as NotificationFeedItemEntity;
+  }
+
+  public async findNotificationMetadataOnly(
+    notificationId: string,
+    _environmentId: string,
+    _organizationId: string
+  ): Promise<NotificationFeedItemEntity> {
+    const requestQuery: FilterQuery<NotificationDBModel> = {
+      _id: notificationId,
+      _environmentId,
+      _organizationId,
+    };
+
+    return this.mapEntity(
+      await this.populateNotificationMetadataOnly(this.MongooseModel.findOne(requestQuery))
+    ) as unknown as NotificationFeedItemEntity;
   }
 
   private populateFeed(query: QueryWithHelpers<unknown, unknown, unknown>, environmentId: string) {
@@ -96,12 +180,12 @@ export class NotificationRepository extends BaseRepository<
           readPreference: 'secondaryPreferred',
         },
         path: 'template',
-        select: '_id name triggers',
+        select: '_id name triggers origin',
       })
       .populate({
         options: {
           readPreference: 'secondaryPreferred',
-          sort: { createdAt: 1 },
+          sort: { createdAt: 1, _parentId: 1 },
         },
         path: 'jobs',
         match: {
@@ -110,7 +194,8 @@ export class NotificationRepository extends BaseRepository<
             $nin: [StepTypeEnum.TRIGGER],
           },
         },
-        select: 'createdAt digest payload overrides to tenant actorId providerId step status type updatedAt',
+        select:
+          'createdAt digest payload overrides to tenant actorId providerId step status type updatedAt _parentId scheduleExtensionsCount',
         populate: [
           {
             path: 'executionDetails',
@@ -124,6 +209,66 @@ export class NotificationRepository extends BaseRepository<
             select: '_parentId _templateId active filters template',
           },
         ],
+      });
+  }
+
+  private populateFeedWithoutExecutionDetails(
+    query: QueryWithHelpers<unknown, unknown, unknown>,
+    environmentId: string
+  ) {
+    return query
+      .populate({
+        options: {
+          readPreference: 'secondaryPreferred',
+        },
+        path: 'subscriber',
+        select: 'firstName _id lastName email phone subscriberId',
+      })
+      .populate({
+        options: {
+          readPreference: 'secondaryPreferred',
+        },
+        path: 'template',
+        select: '_id name triggers origin',
+      })
+      .populate({
+        options: {
+          readPreference: 'secondaryPreferred',
+          sort: { createdAt: 1, _parentId: 1 },
+        },
+        path: 'jobs',
+        match: {
+          _environmentId: new Types.ObjectId(environmentId),
+          type: {
+            $nin: [StepTypeEnum.TRIGGER],
+          },
+        },
+        select:
+          'createdAt digest payload overrides to tenant actorId providerId step status type updatedAt _parentId scheduleExtensionsCount',
+        populate: [
+          {
+            path: 'step',
+            select: '_parentId _templateId active filters template',
+          },
+        ],
+      });
+  }
+
+  private populateNotificationMetadataOnly(query: QueryWithHelpers<unknown, unknown, unknown>) {
+    return query
+      .populate({
+        options: {
+          readPreference: 'secondaryPreferred',
+        },
+        path: 'subscriber',
+        select: 'firstName _id lastName email phone subscriberId',
+      })
+      .populate({
+        options: {
+          readPreference: 'secondaryPreferred',
+        },
+        path: 'template',
+        select: '_id name triggers origin',
       });
   }
 
@@ -190,6 +335,24 @@ export class NotificationRepository extends BaseRepository<
     return {
       weekly: stats.weekly || 0,
       monthly: stats.monthly || 0,
+    };
+  }
+
+  estimatedDocumentCount() {
+    return this.MongooseModel.estimatedDocumentCount();
+  }
+
+  private buildContextExactMatchQuery(contextKeys: string[]) {
+    // empty array = inbox has no context, only match notifications with no context
+    if (contextKeys.length === 0) {
+      return {
+        $or: [{ contextKeys: { $exists: false } }, { contextKeys: [] }],
+      };
+    }
+
+    // non-empty array = exact match filtering
+    return {
+      contextKeys: { $all: contextKeys, $size: contextKeys.length },
     };
   }
 }

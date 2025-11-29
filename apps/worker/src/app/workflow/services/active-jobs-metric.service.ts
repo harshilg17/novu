@@ -1,5 +1,4 @@
-const nr = require('newrelic');
-
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   ActiveJobsMetricQueueService,
   ActiveJobsMetricWorkerService,
@@ -7,9 +6,9 @@ import {
   QueueBaseService,
   WorkerOptions,
 } from '@novu/application-generic';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { CronExpressionEnum } from '@novu/shared';
 
-import { checkingForCronJob } from '../../shared/utils';
+const nr = require('newrelic');
 
 const LOG_CONTEXT = 'ActiveJobMetricService';
 const METRIC_JOB_ID = 'metrics-job';
@@ -26,7 +25,6 @@ export class ActiveJobsMetricService {
       this.activeJobsMetricWorkerService.createWorker(this.getWorkerProcessor(), this.getWorkerOptions());
 
       this.activeJobsMetricWorkerService.worker.on('completed', async (job) => {
-        await checkingForCronJob(process.env.ACTIVE_CRON_ID);
         Logger.log({ jobId: job.id }, 'Metric Completed Job', LOG_CONTEXT);
       });
 
@@ -66,7 +64,7 @@ export class ActiveJobsMetricService {
               repeatJobKey: METRIC_JOB_ID,
               repeat: {
                 immediately: true,
-                pattern: '* * * * * *',
+                pattern: CronExpressionEnum.EVERY_30_SECONDS,
               },
               removeOnFail: true,
               removeOnComplete: true,
@@ -115,8 +113,6 @@ export class ActiveJobsMetricService {
 
           return resolve();
         } catch (error) {
-          Logger.error({ error }, 'Error occurred while processing metrics', LOG_CONTEXT);
-
           return reject(error);
         }
       });

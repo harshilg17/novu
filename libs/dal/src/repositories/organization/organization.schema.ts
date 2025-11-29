@@ -1,6 +1,5 @@
-import * as mongoose from 'mongoose';
-import { Schema } from 'mongoose';
 import { ApiServiceLevelEnum } from '@novu/shared';
+import mongoose, { Schema } from 'mongoose';
 
 import { schemaOptions } from '../schema-default.options';
 import { OrganizationDBModel, PartnerTypeEnum } from './organization.entity';
@@ -12,6 +11,7 @@ const organizationSchema = new Schema<OrganizationDBModel>(
     apiServiceLevel: {
       type: Schema.Types.String,
       enum: ApiServiceLevelEnum,
+      default: ApiServiceLevelEnum.FREE,
     },
     branding: {
       fontColor: Schema.Types.String,
@@ -37,7 +37,10 @@ const organizationSchema = new Schema<OrganizationDBModel>(
       select: false,
     },
     defaultLocale: Schema.Types.String,
+    targetLocales: [Schema.Types.String],
     domain: Schema.Types.String,
+    language: [Schema.Types.String],
+    removeNovuBranding: Schema.Types.Boolean,
     productUseCases: {
       delay: {
         type: Schema.Types.Boolean,
@@ -61,11 +64,21 @@ const organizationSchema = new Schema<OrganizationDBModel>(
       },
     },
     externalId: Schema.Types.String,
+    stripeCustomerId: Schema.Types.String,
   },
   schemaOptions
 );
 
-// eslint-disable-next-line @typescript-eslint/naming-convention
+if (process.env.NOVU_ENTERPRISE !== 'true') {
+  organizationSchema.index(
+    { name: 1 },
+    {
+      unique: true,
+      partialFilterExpression: { name: 'Community Edition' },
+    }
+  );
+}
+
 export const Organization =
   (mongoose.models.Organization as mongoose.Model<OrganizationDBModel>) ||
   mongoose.model<OrganizationDBModel>('Organization', organizationSchema);

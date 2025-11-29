@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { Center } from '@mantine/core';
@@ -7,13 +7,16 @@ import { passwordConstraints, UTM_CAMPAIGN_QUERY_PARAM } from '@novu/shared';
 import type { IResponseError } from '@novu/shared';
 import { PasswordInput, Button, colors, Input, Text, Checkbox } from '@novu/design-system';
 
-import { useAuthContext } from '../../../components/providers/AuthProvider';
+import { useAuth } from '../../../hooks/useAuth';
 import { api } from '../../../api/api.client';
-import { applyToken, useVercelParams } from '../../../hooks';
+import { useRedirectURL } from '../../../hooks';
 import { useAcceptInvite } from './useAcceptInvite';
 import { PasswordRequirementPopover } from './PasswordRequirementPopover';
-import { ROUTES } from '../../../constants/routes.enum';
+import { ROUTES } from '../../../constants/routes';
 import { OAuth } from './OAuth';
+import { useSegment } from '../../../components/providers/SegmentProvider';
+import { useStudioState } from '../../../studio/hooks';
+import { navigateToWorkflows } from '../../../utils';
 
 type SignUpFormProps = {
   invitationToken?: string;
@@ -27,13 +30,14 @@ export type SignUpFormInputType = {
 };
 
 export function SignUpForm({ invitationToken, email }: SignUpFormProps) {
-  const navigate = useNavigate();
+  const { setRedirectURL } = useRedirectURL();
+  useEffect(() => setRedirectURL(), []);
+  const location = useLocation();
 
-  const { setToken } = useAuthContext();
-  const { isLoading: loadingAcceptInvite, submitToken } = useAcceptInvite();
-  const { isFromVercel, code, next, configurationId } = useVercelParams();
-  const vercelQueryParams = `code=${code}&next=${next}&configurationId=${configurationId}`;
-  const loginLink = isFromVercel ? `/auth/login?${vercelQueryParams}` : ROUTES.AUTH_LOGIN;
+  const { login } = useAuth();
+  const { isLoading: isAcceptInviteLoading, acceptInvite } = useAcceptInvite();
+  const segment = useSegment();
+  const state = useStudioState();
 
   const { isLoading, mutateAsync, isError, error } = useMutation<
     { token: string },
@@ -43,37 +47,42 @@ export function SignUpForm({ invitationToken, email }: SignUpFormProps) {
       lastName: string;
       email: string;
       password: string;
+      invitationToken?: string;
     }
   >((data) => api.post('/v1/auth/register', data));
 
   const onSubmit = async (data) => {
+    const parsedSearchParams = new URLSearchParams(location.search);
+    const origin = parsedSearchParams.get('origin');
+    const anonymousId = parsedSearchParams.get('anonymous_id');
+
     const [firstName, lastName] = data?.fullName.trim().split(' ');
     const itemData = {
       firstName,
       lastName,
       email: data.email,
       password: data.password,
+      origin,
+      invitationToken,
     };
 
     const response = await mutateAsync(itemData);
+    const { token } = response as any;
+    await login(token);
 
-    /**
-     * We need to call the applyToken to avoid a race condition for accept invite
-     * To get the correct token when sending the request
-     */
-    const token = (response as any).token;
-    applyToken(token);
-
-    if (invitationToken) {
-      submitToken(token, invitationToken);
-
-      return true;
+    if (state?.anonymousId && anonymousId) {
+      segment.alias(anonymousId, (response as any).user?.id);
     }
 
-    setToken(token);
-    navigate(isFromVercel ? `/auth/application?${vercelQueryParams}` : ROUTES.AUTH_APPLICATION);
-
-    return true;
+    if (invitationToken) {
+      const updatedToken = await acceptInvite(invitationToken);
+      if (updatedToken) {
+        await login(updatedToken);
+      }
+      navigateToWorkflows();
+    } else {
+      navigateToWorkflows();
+    }
   };
 
   const {
@@ -111,7 +120,7 @@ export function SignUpForm({ invitationToken, email }: SignUpFormProps) {
 
   return (
     <>
-      <OAuth />
+      <OAuth invitationToken={invitationToken} />
       <form noValidate name="login-form" onSubmit={handleSubmit(onSubmit)}>
         <Input
           error={errors.fullName?.message}
@@ -152,7 +161,6 @@ export function SignUpForm({ invitationToken, email }: SignUpFormProps) {
               pattern: {
                 value: passwordConstraints.pattern,
                 message:
-                  // eslint-disable-next-line max-len
                   'The password must contain minimum 8 and maximum 64 characters, at least one uppercase letter, one lowercase letter, one number and one special character #?!@$%^&*()-',
               },
             })}
@@ -163,7 +171,7 @@ export function SignUpForm({ invitationToken, email }: SignUpFormProps) {
           />
         </PasswordRequirementPopover>
         <Checkbox
-          onChange={(prev) => setAccepted(prev.target.checked)}
+          onChange={() => setAccepted(!accepted)}
           required
           label={<Accept />}
           data-test-id="accept-cb"
@@ -181,7 +189,7 @@ export function SignUpForm({ invitationToken, email }: SignUpFormProps) {
           disabled={!accepted}
           mt={20}
           inherit
-          loading={isLoading || loadingAcceptInvite}
+          loading={isLoading || isAcceptInviteLoading}
           submit
           data-test-id="submitButton"
         >
@@ -191,7 +199,7 @@ export function SignUpForm({ invitationToken, email }: SignUpFormProps) {
           <Text mr={10} size="md" color={colors.B60}>
             Already have an account?
           </Text>
-          <Link to={loginLink}>
+          <Link to={ROUTES.AUTH_LOGIN}>
             <Text gradient> Sign In</Text>
           </Link>
         </Center>
